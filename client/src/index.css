@@ -1,0 +1,103 @@
+@import "tailwindcss";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Keyframes */
+@keyframes infinite-scroll-up {
+  0% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(-50%);
+  }
+}
+
+@keyframes infinite-scroll-down {
+  0% {
+    transform: translateY(-50%);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+/* Animation Classes */
+.infinite-scroll-up {
+  animation: infinite-scroll-up 15s linear infinite;
+}
+
+.infinite-scroll-down {
+  animation: infinite-scroll-down 15s linear infinite;
+}
+
+/* Core Wrapper */
+.scroll-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  will-change: transform;
+}
+
+/* Column Container */
+.column {
+  overflow: hidden;
+  height: 800px;
+  position: relative;
+}
+
+/* Pause animation and allow manual scroll on hover */
+.column:hover .scroll-wrapper {
+  animation-play-state: paused;
+}
+
+.column:hover {
+  overflow-y: auto;
+  scroll-behavior: smooth;
+}
+
+/* Optional: smooth custom scrollbar */
+.column::-webkit-scrollbar {
+  width: 6px;
+}
+.column::-webkit-scrollbar-thumb {
+  background-color: #d1d5db;
+  border-radius: 3px;
+}
+
+/* Pinterest-style Scrolling Animations */
+@layer utilities {
+  @keyframes scroll-up {
+    0% {
+      transform: translateY(0);
+    }
+    100% {
+      transform: translateY(-50%);
+    }
+  }
+
+  @keyframes scroll-down {
+    0% {
+      transform: translateY(-50%);
+    }
+    100% {
+      transform: translateY(0);
+    }
+  }
+
+  /* Slow and smooth scrolling */
+  .animate-scroll-up {
+    animation: scroll-up 60s linear infinite;
+  }
+
+  .animate-scroll-down {
+    animation: scroll-down 60s linear infinite;
+  }
+
+  /* Pause animations on hover for better UX */
+  .animate-scroll-up:hover,
+  .animate-scroll-down:hover {
+    animation-play-state: paused;
+  }
+}
