@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Search,
   Menu,
@@ -13,19 +13,38 @@ import { Link, useLocation } from "react-router-dom";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
-
+import { useAuth } from "../auth/AuthProvider";
+import Sidebar from "./Sidebar.jsx";
 const Navbar = ({ onMessageClick, onLoginClick, cartItemCount = 3 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const location = useLocation();
 
   const isActive = (path) => location.pathname === path;
+  const [open, setOpen] = useState(false);
+
+  const { user } = useAuth();
+  function getInitials(name) {
+    if (!name) return "?";
+    return name
+      .split(" ")
+      .map((n) => n[0].toUpperCase())
+      .slice(0, 2)
+      .join("");
+  }
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const navItems = [
     { id: "/", label: "Explore" },
     { id: "/browse", label: "Browse Artists" },
     { id: "/courses", label: "Courses" },
-    { id: "/sell", label: "Sell Art" },
+    { id: "/artistDashboard", label: "Sell Art" },
   ];
 
   return (
@@ -109,13 +128,50 @@ const Navbar = ({ onMessageClick, onLoginClick, cartItemCount = 3 }) => {
             </Link>
 
             {/* Login */}
-            <Button
-              onClick={onLoginClick}
-              className="bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white rounded-xl px-4 py-2 shadow-lg shadow-purple-200/30 hover:shadow-xl hover:shadow-purple-200/40 transition-all duration-300 flex items-center"
-            >
-              <User className="w-4 h-4 mr-2" />
-              Login
-            </Button>
+            {!user ? (
+              <Button
+                onClick={onLoginClick}
+                className="bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white rounded-xl px-4 py-2 shadow-lg shadow-purple-200/30 hover:shadow-xl hover:shadow-purple-200/40 transition-all duration-300 flex items-center"
+              >
+                <User className="w-4 h-4 mr-2" />
+                Login
+              </Button>
+            ) : (
+              <>
+                {/* Avatar button */}
+                <button
+                  onClick={() => setOpen((v) => !v)}
+                  className="w-10 h-10 rounded-full flex items-center justify-center ring-4 ring-white shadow-lg focus:outline-none"
+                  aria-haspopup="true"
+                  aria-expanded={open}
+                  aria-label="Open user menu"
+                >
+                  {user.photoURL ? (
+                    <img
+                      src={user.photoURL}
+                      alt={`${user.name} avatar`}
+                      className="w-full h-full rounded-full object-cover"
+                    />
+                  ) : (
+                    // gradient circle with initials
+                    <div className="w-full h-full rounded-full bg-gradient-to-br from-purple-500 to-pink-400 flex items-center justify-center text-white font-semibold">
+                      {getInitials(user.name)}
+                    </div>
+                  )}
+                </button>
+
+                {/* Sidebar (rendered when open) */}
+                <Sidebar
+                  open={open}
+                  onClose={() => setOpen(false)}
+                  user={user}
+                  onLogout={() => {
+                    logout();
+                    setOpen(false);
+                  }}
+                />
+              </>
+            )}
 
             {/* Mobile Menu Toggle */}
             <Button

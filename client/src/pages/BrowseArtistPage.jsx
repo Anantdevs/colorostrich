@@ -1,7 +1,11 @@
-import React, { useEffect, useState } from "react";
+// src/pages/BrowseArtistPage.jsx
+import React, { useState } from "react";
 import ArtistCard from "../components/ArtistCard";
 import { ChevronDown, Search } from "lucide-react";
 import { Input } from "../components/ui/input";
+import { useDebounce } from "../hooks/useDebounce.js";
+import { useArtists } from "../hooks/useArtists.js";
+import { Link } from "react-router-dom";
 
 const categories = [
   { id: "All", name: "All Categories" },
@@ -14,53 +18,37 @@ const categories = [
 ];
 
 export default function BrowseArtistPage() {
-  const [artists, setArtists] = useState([]);
+  // pagination + filters locally controlled (sent to backend)
+  const [page, setPage] = useState(1);
+  const [limit] = useState(12);
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState("rank");
 
-  useEffect(() => {
-    fetch("https://randomuser.me/api/?results=12&nat=us,gb,in")
-      .then((res) => res.json())
-      .then((data) => {
-        const formatted = data.results.map((u, i) => ({
-          id: u.login.uuid,
-          name: `${u.name.first} ${u.name.last}`,
-          username: u.login.username,
-          image: u.picture.large,
-          location: `${u.location.city}, ${u.location.country}`,
-          followers: Math.floor(Math.random() * 5000) + 100,
-          rating: (Math.random() * 2 + 3).toFixed(1),
-          artworksCount: Math.floor(Math.random() * 200) + 10,
-          rank: i + 1,
-          category: categories[(i % (categories.length - 1)) + 1].id,
-        }));
-        setArtists(formatted);
-      })
-      .catch(console.error);
-  }, []);
+  // debounce the search input so we only query after user stops typing
+  const debouncedSearch = useDebounce(searchQuery, 400);
 
-  const filteredArtists = artists
-    .filter(
-      (artist) =>
-        (selectedCategory === "All" || artist.category === selectedCategory) &&
-        (artist.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          artist.username.toLowerCase().includes(searchQuery.toLowerCase()))
-    )
-    .sort((a, b) => {
-      switch (sortBy) {
-        case "rank":
-          return a.rank - b.rank;
-        case "rating":
-          return b.rating - a.rating;
-        case "followers":
-          return b.followers - a.followers;
-        case "artworks":
-          return b.artworksCount - a.artworksCount;
-        default:
-          return a.rank - b.rank;
-      }
-    });
+  // convert "All" to empty string so backend doesn't filter category
+  const categoryForQuery = selectedCategory === "All" ? "" : selectedCategory;
+  // map client sort names to backend fields if needed (adjust mapping if backend uses different names)
+  const sortForQuery = sortBy; // assuming backend `sort` accepts same keys; adjust mapping if necessary
+
+  // call React Query hook. It returns data and status flags.
+  const { data, isLoading, isError, error, isFetching } = useArtists({
+    page,
+    limit,
+    search: debouncedSearch,
+    category: categoryForQuery,
+    sort: sortForQuery,
+  });
+
+  const artists = data?.items || [];
+  const total = data?.total || 0;
+  const lastPage = Math.max(1, Math.ceil(total / limit));
+
+  React.useEffect(() => {
+    setPage(1);
+  }, [debouncedSearch, categoryForQuery, sortForQuery]);
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-purple-50 via-pink-50 to-blue-50 pt-32">
@@ -118,16 +106,77 @@ export default function BrowseArtistPage() {
         </div>
 
         {/* Artist Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {filteredArtists.map((artist) => (
-            <ArtistCard key={artist.id} artist={artist} />
-          ))}
-        </div>
-
-        {filteredArtists.length === 0 && (
-          <div className="text-center text-gray-600 mt-10">
-            No matching artists found.
+        {isLoading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+            {Array.from({ length: limit }).map((_, i) => (
+              <div
+                key={i}
+                className="p-4 border rounded-lg animate-pulse bg-white/5 h-40"
+              />
+            ))}
           </div>
+        ) : isError ? (
+          <div className="text-red-500">
+            {String(
+              error?.response?.data?.message ??
+                error?.message ??
+                error ??
+                "Failed to load artists"
+            )}
+            <button
+              onClick={() => window.location.reload()}
+              className="ml-3 underline"
+            >
+              Retry
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+              {artists.length === 0 ? (
+                <div className="col-span-full text-center text-gray-400">
+                  No artists found.
+                </div>
+              ) : (
+                artists.map((artist) => (
+                  <Link
+                    key={artist._id || artist.id}
+                    to={`/artists/${artist._id || artist.id}`}
+                  >
+                    <ArtistCard artist={artist} />
+                  </Link>
+                ))
+              )}
+            </div>
+
+            {/* pagination */}
+            <div className="mt-8 flex items-center justify-center gap-3">
+              <button
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={page <= 1}
+                className="px-3 py-1 rounded border disabled:opacity-50"
+              >
+                Prev
+              </button>
+
+              <div>
+                Page {page} {total ? `of ${lastPage}` : ""}
+                {isFetching && (
+                  <span className="ml-2 text-sm text-gray-400">
+                    (loading...)
+                  </span>
+                )}
+              </div>
+
+              <button
+                onClick={() => setPage((p) => Math.min(lastPage, p + 1))}
+                disabled={page >= lastPage}
+                className="px-3 py-1 rounded border disabled:opacity-50"
+              >
+                Next
+              </button>
+            </div>
+          </>
         )}
       </div>
     </div>

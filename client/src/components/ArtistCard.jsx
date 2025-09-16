@@ -26,12 +26,9 @@ const ArtistCard = ({ artist }) => {
           </div>
         </div>
 
-        {/* Header Gradient */}
         <div className="h-24 bg-gradient-to-r from-purple-500/20 via-pink-500/15 to-blue-500/20 relative" />
 
-        {/* Content */}
         <div className="relative px-6 pb-6 -mt-12">
-          {/* Avatar */}
           <div className="flex justify-center mb-4">
             <div className="w-24 h-24 rounded-full border-4 border-white shadow-lg bg-white p-1">
               <img
@@ -83,7 +80,7 @@ const ArtistCard = ({ artist }) => {
           {/* Actions */}
           <div className="flex gap-3">
             <Link
-              to="/about"
+              to={`/artists/${artist._id || artist.id}`}
               className="flex-1 flex items-center justify-center bg-gradient-to-r from-purple-600 to-pink-600 
              hover:from-purple-700 hover:to-pink-700 text-white rounded-xl shadow-lg 
              shadow-purple-200/30 hover:shadow-xl hover:shadow-purple-200/40 

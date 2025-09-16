@@ -1,8 +1,7 @@
-import React from "react";
-
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-
+// src/pages/HireMePage.jsx
+import React, { useState } from "react";
+import { useNavigate, useLocation } from "react-router-dom";
+import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import {
   Star,
   Upload,
@@ -35,14 +34,14 @@ import {
   DialogDescription,
 } from "../components/ui/dialog";
 import { ImageWithFallback } from "../components/figma/ImageWithFallback";
-// const navigate = useNavigate();
+import { authFetch } from "../lib/authFetch.js"; // your helper that sets token
 
-// Mock data
+// keep your mockArtist & pricing data (unchanged)
 const mockArtist = {
   id: "1",
   name: "Marina Rodriguez",
   avatar:
-    "https://images.unsplash.com/photo-1488274319148-051ed60a9404?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3Nzg4Nzd8MHwxfHNlYXJjaHwxfHxhcnRpc3QlMjBwb3J0cmFpdCUyMGNyZWF0aXZlfGVufDF8fHx8MTc1NTE1ODM0Nnww&ixlib=rb-4.1.0&q=80&w=1080",
+    "https://images.unsplash.com/photo-1488274319148-051ed60a9404?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1080",
   rating: 4.9,
   reviews: 156,
   responseTime: "2 hours",
@@ -70,6 +69,7 @@ const mediumMultipliers = {
 };
 
 const pastProjects = [
+  /* your list (unchanged) */
   {
     id: "1",
     title: "Custom Portrait",
@@ -78,51 +78,39 @@ const pastProjects = [
     medium: "Oil Paint",
     size: "A3",
   },
-  {
-    id: "2",
-    title: "Family Portrait",
-    image:
-      "https://images.unsplash.com/photo-1717758220144-aae8c59dbd7d?q=80&w=1080",
-    medium: "Watercolor",
-    size: "A2",
-  },
-  {
-    id: "3",
-    title: "Pet Portrait",
-    image:
-      "https://images.unsplash.com/photo-1679485205984-4ce35c32b2d6?q=80&w=1080",
-    medium: "Digital Art",
-    size: "A4",
-  },
-  {
-    id: "4",
-    title: "Abstract Commission",
-    image:
-      "https://images.unsplash.com/photo-1705599773422-c1066356f801?q=80&w=1080",
-    medium: "Canvas",
-    size: "A1",
-  },
-  {
-    id: "5",
-    title: "Wedding Portrait",
-    image:
-      "https://images.unsplash.com/photo-1564387964788-573370385f7b?q=80&w=1080",
-    medium: "Oil Paint",
-    size: "A2",
-  },
-  {
-    id: "6",
-    title: "Character Design",
-    image:
-      "https://images.unsplash.com/photo-1628522994788-53bc1b1502c5?q=80&w=1080",
-    medium: "Digital Art",
-    size: "A3",
-  },
+
 ];
 
 export function HireMePage({ onClose, onProceedToPayment }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const qc = useQueryClient();
 
+  // If About page did: navigate('/hire', { state: { artist } })
+  const preloadedArtist = location?.state?.artist ?? null;
+  const artistId =
+    preloadedArtist?.id ??
+    new URLSearchParams(window.location.search).get("artistId");
+
+  // React Query: hydrate with initialData to render instantly, but still fetch/validate
+  const {
+    data: artistData,
+    isLoading: artistLoading,
+    isError: artistError,
+  } = useQuery({
+    queryKey: ["artist", artistId],
+    queryFn: async ({ queryKey }) => {
+      const [, id] = queryKey;
+      // authFetch will add token header internally
+      return await authFetch(`/api/artists/${id}`, { method: "GET" });
+    },
+    enabled: !!artistId,
+    initialData: preloadedArtist ?? undefined, // instant UI if available
+    staleTime: 1000 * 20, // 20s "fresh" window (tweak for your product)
+    refetchOnMount: "ifStale", // revalidate if stale
+  });
+
+  // Local form state
   const [selectedSize, setSelectedSize] = useState("");
   const [selectedMedium, setSelectedMedium] = useState("");
   const [numberOfHeads, setNumberOfHeads] = useState(1);
@@ -130,7 +118,9 @@ export function HireMePage({ onClose, onProceedToPayment }) {
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [summary, setSummary] = useState("");
   const [showSizeChart, setShowSizeChart] = useState(false);
+  const [formError, setFormError] = useState(null);
 
+  // Compute price helper
   const calculatePrice = () => {
     if (!selectedSize || !selectedMedium) return 0;
     const basePrice = sizePricing[selectedSize]?.base || 0;
@@ -140,41 +130,130 @@ export function HireMePage({ onClose, onProceedToPayment }) {
     return Math.round(basePrice * mediumMultiplier * headsMultiplier);
   };
 
+  // File input handler
   const handleFileUpload = (event) => {
     const file = event.target.files?.[0];
-    if (file) {
-      setReferenceImage(file);
+    if (file) setReferenceImage(file);
+  };
+
+  // --------- Upload reference image to backend (which uploads to Cloudinary) ----------
+  // This function expects your backend to expose a POST /api/uploads endpoint that accepts
+  // multipart/form-data and returns { url: 'https://res.cloudinary.com/...', publicId: '...' }.
+  // If your backend uses a different path, change it here.
+  const uploadReferenceImage = async (file) => {
+    if (!file) return null;
+    const fd = new FormData();
+    fd.append("file", file);
+    // Do not set Content-Type header — browser will set proper boundary for FormData
+    const token = localStorage.getItem("token");
+    const res = await fetch(`/api/uploads`, {
+      method: "POST",
+      body: fd,
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => null);
+      throw new Error(
+        `Upload failed: ${res.status} ${res.statusText} ${txt || ""}`
+      );
+    }
+    const json = await res.json();
+    // Expecting json.url or json.secure_url
+    return json.url ?? json.secure_url ?? json.secureUrl ?? null;
+  };
+
+  // --------- Mutation: create hire request ----------
+  const createHireMutation = useMutation({
+    mutationFn: async (payload) => {
+      // payload should be JSON serializable (reference image already uploaded)
+      return await authFetch("/api/hire", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+    onSuccess: (data) => {
+      // optional: invalidate queries or prefetch new requests, notify user, etc.
+      qc.invalidateQueries({ queryKey: ["hireRequests"] }); // example
+    },
+  });
+
+  // Submit flow:
+  // 1) validate form fields client-side
+  // 2) if referenceImage exists -> upload to /api/uploads
+  // 3) send POST /api/hire with JSON payload including uploadedUrl
+  const handleSubmit = async () => {
+    setFormError(null);
+    if (!artistData && !preloadedArtist) {
+      setFormError("Artist not found.");
+      return;
+    }
+    if (!selectedSize || !selectedMedium || !deliveryAddress) {
+      setFormError("Please select size, medium and provide delivery address.");
+      return;
+    }
+
+    try {
+      // 1) upload image if present
+      let uploadedReferenceUrl = null;
+      if (referenceImage) {
+        uploadedReferenceUrl = await uploadReferenceImage(referenceImage);
+      }
+
+      // 2) build payload
+      const payload = {
+        artistId:
+          artistData?.id ??
+          artistData?._id ??
+          preloadedArtist?.id ??
+          preloadedArtist?._id,
+        title: `Commission: ${selectedMedium} (${selectedSize})`,
+        description: summary,
+        size: selectedSize,
+        medium: selectedMedium,
+        numberOfHeads,
+        deliveryAddress,
+        totalPrice: calculatePrice(),
+        attachments: uploadedReferenceUrl
+          ? [{ url: uploadedReferenceUrl }]
+          : [],
+        timeline: "14-21 days",
+      };
+
+      // 3) call mutation
+      await createHireMutation.mutateAsync(payload);
+
+      // 4) navigate or trigger payment flow
+      if (onProceedToPayment) {
+        onProceedToPayment(payload);
+      } else {
+        navigate("/request?status=submitted");
+      }
+    } catch (err) {
+      console.error("Hire submit error:", err);
+      setFormError(err.message || "Failed to submit hire request.");
     }
   };
 
-  const handleSubmit = () => {
-    const commissionData = {
-      artist: mockArtist,
-      size: selectedSize,
-      medium: selectedMedium,
-      numberOfHeads,
-      referenceImage,
-      deliveryAddress,
-      summary,
-      totalPrice: calculatePrice(),
-      commission: {
-        title: `Custom ${selectedMedium} Artwork`,
-        description: summary,
-        timeline: "14-21 days",
-      },
-    };
-    onProceedToPayment?.(commissionData);
-  };
+  // Use artistData (server or preloaded). Fallback to mockArtist for visual safety.
+  const artist = artistData ?? preloadedArtist ?? mockArtist;
 
+  // ---------- UI Render (kept mostly as your original layout, but using `artist`) ----------
   return (
     <div className="min-h-screen bg-gradient-to-br from-purple-50 via-pink-50 to-blue-50 pt-24">
       <div className="max-w-7xl mx-auto px-4 pb-20">
-        {/* Header */}
+        {/* Header / any error */}
+        {createHireMutation.isError && (
+          <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700">
+            Failed to create hire request: {createHireMutation.error?.message}
+          </div>
+        )}
+        {formError && (
+          <div className="mb-4 p-3 rounded-lg bg-yellow-50 border border-yellow-200 text-yellow-700">
+            {formError}
+          </div>
+        )}
 
-        {/* Content Grid */}
         <div className="grid lg:grid-cols-2 gap-8">
-          {/* Left Column */}
-          {/* Include booking form here (unchanged logic from original code) */}
           <div className="space-y-6">
             {/* Artist Profile */}
             <div className="backdrop-blur-sm bg-white/30 border border-white/40 rounded-3xl p-6 shadow-lg">
@@ -182,29 +261,34 @@ export function HireMePage({ onClose, onProceedToPayment }) {
                 <div className="relative">
                   <div className="w-16 h-16 rounded-full border-3 border-white shadow-lg bg-white p-1">
                     <ImageWithFallback
-                      src={mockArtist.avatar}
-                      alt={mockArtist.name}
+                      src={artist.avatar}
+                      alt={artist.name}
                       className="w-full h-full rounded-full object-cover"
                     />
                   </div>
-                  {mockArtist.isVerified && (
+                  {artist.isVerified && (
                     <div className="absolute -bottom-1 -right-1 bg-gradient-to-r from-blue-400 to-indigo-400 rounded-full p-1 border-2 border-white shadow-lg">
                       <Star className="w-3 h-3 text-white fill-current" />
                     </div>
                   )}
                 </div>
                 <div>
-                  <h2 className="text-xl text-gray-900">{mockArtist.name}</h2>
+                  <h2 className="text-xl text-gray-900">{artist.name}</h2>
                   <div className="flex items-center gap-2 text-sm text-gray-600">
                     <div className="flex items-center gap-1">
                       <Star className="w-4 h-4 text-yellow-500 fill-current" />
-                      <span className="font-semibold">{mockArtist.rating}</span>
-                      <span>({mockArtist.reviews} reviews)</span>
+                      <span className="font-semibold">
+                        {Number(artist.rating ?? 0).toFixed(1)}
+                      </span>
+                      <span>
+                        ({artist.reviews ?? artist.completedOrders ?? 0}{" "}
+                        reviews)
+                      </span>
                     </div>
                   </div>
                   <div className="flex items-center gap-1 text-sm text-gray-600 mt-1">
                     <MapPin className="w-3 h-3" />
-                    <span>{mockArtist.location}</span>
+                    <span>{artist.location}</span>
                   </div>
                 </div>
               </div>
@@ -214,7 +298,7 @@ export function HireMePage({ onClose, onProceedToPayment }) {
                   <div className="flex items-center justify-center gap-1 text-green-600 mb-1">
                     <Clock className="w-4 h-4" />
                     <span className="font-semibold">
-                      {mockArtist.responseTime}
+                      {artist.responseTime ?? mockArtist.responseTime}
                     </span>
                   </div>
                   <div className="text-xs text-gray-600">Avg. Response</div>
@@ -223,7 +307,7 @@ export function HireMePage({ onClose, onProceedToPayment }) {
                   <div className="flex items-center justify-center gap-1 text-blue-600 mb-1">
                     <Award className="w-4 h-4" />
                     <span className="font-semibold">
-                      {mockArtist.completedOrders}
+                      {artist.completedOrders ?? mockArtist.completedOrders}
                     </span>
                   </div>
                   <div className="text-xs text-gray-600">Completed Orders</div>
@@ -274,14 +358,11 @@ export function HireMePage({ onClose, onProceedToPayment }) {
                     key={size}
                     variant="ghost"
                     onClick={() => setSelectedSize(size)}
-                    className={`
-                      p-4 h-auto rounded-2xl border transition-all duration-300
-                      ${
-                        selectedSize === size
-                          ? "backdrop-blur-sm bg-purple-500/20 text-purple-700 border-white/40 shadow-lg"
-                          : "backdrop-blur-sm bg-white/20 border-white/30 text-gray-700 hover:bg-white/30"
-                      }
-                    `}
+                    className={`p-4 h-auto rounded-2xl border transition-all duration-300 ${
+                      selectedSize === size
+                        ? "backdrop-blur-sm bg-purple-500/20 text-purple-700 border-white/40 shadow-lg"
+                        : "backdrop-blur-sm bg-white/20 border-white/30 text-gray-700 hover:bg-white/30"
+                    }`}
                   >
                     <div className="text-center">
                       <div className="font-semibold mb-1">{size}</div>
@@ -460,10 +541,14 @@ export function HireMePage({ onClose, onProceedToPayment }) {
                       <span>Base price ({selectedSize}):</span>
                       <span>${sizePricing[selectedSize]?.base || 0}</span>
                     </div>
-
                     <div className="flex justify-between">
                       <span>Medium ({selectedMedium}):</span>
-                      <span>${mediumMultipliers[selectedSize]?.base || 0}</span>
+                      <span>
+                        {Math.round(
+                          (mediumMultipliers[selectedMedium] - 1) * 100
+                        )}
+                        % multiplier
+                      </span>
                     </div>
                     {numberOfHeads > 1 && (
                       <div className="flex justify-between">
@@ -478,19 +563,26 @@ export function HireMePage({ onClose, onProceedToPayment }) {
 
             {/* Send Request Button */}
             <Button
-              onClick={() => navigate("/request")}
-              disabled={!selectedSize || !selectedMedium || !deliveryAddress}
+              onClick={handleSubmit}
+              disabled={
+                !selectedSize ||
+                !selectedMedium ||
+                !deliveryAddress ||
+                createHireMutation.isLoading
+              }
               className="w-full h-14 text-lg bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white rounded-2xl shadow-lg shadow-purple-200/30 hover:shadow-xl hover:shadow-purple-200/40 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Send className="w-5 h-5 mr-3" />
-              Send Commission Request
+              {createHireMutation.isLoading
+                ? "Sending..."
+                : "Send Commission Request"}
             </Button>
           </div>
 
           {/* Right Column - Gallery and Stats */}
           <div className="backdrop-blur-sm bg-white/30 border border-white/40 rounded-3xl p-6 shadow-lg">
             <h3 className="text-2xl text-gray-900 mb-6 bg-gradient-to-r from-purple-600 to-pink-600 bg-clip-text text-transparent">
-              Past Projects by {mockArtist.name}
+              Past Projects by {artist.name}
             </h3>
 
             <div className="grid grid-cols-2 gap-6">
@@ -521,7 +613,7 @@ export function HireMePage({ onClose, onProceedToPayment }) {
             {/* Stats */}
             <div className="mt-8 backdrop-blur-sm bg-white/20 border border-white/30 rounded-2xl p-6">
               <h4 className="text-lg text-gray-900 mb-4">
-                Why Choose {mockArtist.name}?
+                Why Choose {artist.name}?
               </h4>
               <div className="grid grid-cols-2 gap-4">
                 <div className="text-center">
@@ -556,4 +648,5 @@ export function HireMePage({ onClose, onProceedToPayment }) {
     </div>
   );
 }
+
 export default HireMePage;

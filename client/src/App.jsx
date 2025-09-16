@@ -14,6 +14,7 @@ import HirePage from "./pages/HirePage";
 import PaymentPage from "./pages/RequestPayment";
 import HomePage from "./pages/HomePAge";
 import CartPage from "./pages/CartPAge";
+import { ArtistDashboard } from "./pages/ArtistDashboard";
 function App() {
   const [isMsgupOpen, setIsMsgupOpen] = useState(false);
   const [isOpenLoginModel, setisOpenLoginModel] = useState(false);
@@ -33,13 +34,15 @@ function App() {
       <Routes>
         <Route path="/" element={<ExplorePage />} />
         <Route path="/browse" element={<BrowseArtistPage />} />
-        <Route path="/about" element={<AboutPage />} />
+        <Route path="/artists/:id" element={<AboutPage />} />
         <Route path="/requestPage" element={<RequestPage />} />
         <Route path="/courses" element={<CoursesPage />} />
         <Route path="/hire" element={<HirePage />} />
         <Route path="/request" element={<PaymentPage />} />
         <Route path="/frontpage" element={<HomePage />} />
         <Route path="/cart" element={<CartPage />} />
+        {/* <Route path="/cart" element={<CartPage />} /> */}
+        <Route path="/artistDashboard" element={<ArtistDashboard />} />
       </Routes>
     </Router>
   );
