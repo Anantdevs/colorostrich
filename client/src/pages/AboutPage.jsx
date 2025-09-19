@@ -341,6 +341,7 @@ export function ArtistProfilePage({ onHireClick }) {
   const qc = useQueryClient();
 
   const handleHireClick = async () => {
+    // console.log("artisst id" + artist.id);
     try {
       qc.prefetchQuery({
         queryKey: ["artist", artist.id],

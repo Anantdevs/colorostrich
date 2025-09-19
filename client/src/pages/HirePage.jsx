@@ -36,6 +36,8 @@ import {
 import { ImageWithFallback } from "../components/figma/ImageWithFallback";
 import { authFetch } from "../lib/authFetch.js"; // your helper that sets token
 
+import { submitCommission } from "../lib/commissionFlow.js";
+
 // keep your mockArtist & pricing data (unchanged)
 const mockArtist = {
   id: "1",
@@ -78,7 +80,6 @@ const pastProjects = [
     medium: "Oil Paint",
     size: "A3",
   },
-
 ];
 
 export function HireMePage({ onClose, onProceedToPayment }) {
@@ -109,6 +110,7 @@ export function HireMePage({ onClose, onProceedToPayment }) {
     staleTime: 1000 * 20, // 20s "fresh" window (tweak for your product)
     refetchOnMount: "ifStale", // revalidate if stale
   });
+  // console.log(artistData.__raw.userId._id);user id
 
   // Local form state
   const [selectedSize, setSelectedSize] = useState("");
@@ -183,29 +185,9 @@ export function HireMePage({ onClose, onProceedToPayment }) {
   // 3) send POST /api/hire with JSON payload including uploadedUrl
   const handleSubmit = async () => {
     setFormError(null);
-    if (!artistData && !preloadedArtist) {
-      setFormError("Artist not found.");
-      return;
-    }
-    if (!selectedSize || !selectedMedium || !deliveryAddress) {
-      setFormError("Please select size, medium and provide delivery address.");
-      return;
-    }
-
     try {
-      // 1) upload image if present
-      let uploadedReferenceUrl = null;
-      if (referenceImage) {
-        uploadedReferenceUrl = await uploadReferenceImage(referenceImage);
-      }
-
-      // 2) build payload
-      const payload = {
-        artistId:
-          artistData?.id ??
-          artistData?._id ??
-          preloadedArtist?.id ??
-          preloadedArtist?._id,
+      // prepare a minimal formData object
+      const fd = {
         title: `Commission: ${selectedMedium} (${selectedSize})`,
         description: summary,
         size: selectedSize,
@@ -213,24 +195,49 @@ export function HireMePage({ onClose, onProceedToPayment }) {
         numberOfHeads,
         deliveryAddress,
         totalPrice: calculatePrice(),
-        attachments: uploadedReferenceUrl
-          ? [{ url: uploadedReferenceUrl }]
-          : [],
-        timeline: "14-21 days",
+        currency: "INR",
       };
+      const resolveOwnerId = (a, fallback) => {
+        // a might be:
+        // - ArtistProfile with populated userId object (a.userId._id OR a.__raw.userId._id)
+        // - ArtistProfile with userId as string
+        // - User object directly (a._id)
+        // - legacy a.id
+        if (!a) return fallback;
+        // optional nested raw wrapper
+        if (a.__raw && a.__raw.userId && a.__raw.userId._id)
+          return String(a.__raw.userId._id);
+        if (a.userId && typeof a.userId === "object" && a.userId._id)
+          return String(a.userId._id);
+        if (a.userId && typeof a.userId === "string") return String(a.userId);
+        if (a.user && a.user._id) return String(a.user._id);
+        if (a._id) return String(a._id);
+        if (a.id) return String(a.id);
+        return fallback;
+      };
+      const resolvedOwnerId = resolveOwnerId(artist, artistId);
 
-      // 3) call mutation
-      await createHireMutation.mutateAsync(payload);
-
-      // 4) navigate or trigger payment flow
-      if (onProceedToPayment) {
-        onProceedToPayment(payload);
-      } else {
-        navigate("/request?status=submitted");
+      if (!resolvedOwnerId) {
+        throw new Error("Cannot determine artist owner id — aborting");
       }
+      // show a progress bar either by setState from onUploadProgress
+      const result = await submitCommission({
+        artistId: resolvedOwnerId,
+        artistObj: artist,     // artist from preloaded query
+        file: referenceImage, // may be null
+        formData: fd,
+        onUploadProgress: (p) => {
+          // update UI: setUploadPercent(p);
+          console.log("upload", p);
+        },
+      });
+
+      console.log("Hire created:", result);
+      // navigate or show success
+      navigate("/request?status=submitted");
     } catch (err) {
-      console.error("Hire submit error:", err);
-      setFormError(err.message || "Failed to submit hire request.");
+      console.error("submit failed", err);
+      setFormError(err.message || "Failed to submit");
     }
   };
 
@@ -292,7 +299,7 @@ export function HireMePage({ onClose, onProceedToPayment }) {
                   </div>
                 </div>
               </div>
-
+{/* ${API_BASE} */}
               <div className="grid grid-cols-2 gap-4 pt-4 border-t border-white/20">
                 <div className="text-center">
                   <div className="flex items-center justify-center gap-1 text-green-600 mb-1">

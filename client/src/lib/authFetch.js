@@ -23,7 +23,6 @@ export async function authFetch(path, opts = {}) {
     try {
       body = JSON.parse(text);
     } catch {
-      // not JSON, keep raw text in body for callers who expect plain text
       body = text;
     }
   }

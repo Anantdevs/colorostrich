@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import dotenv from "dotenv";
 import cors from "cors";
 import morgan from "morgan";
+
 import authRoutes from "./routes/authRoutes.js";
 import artworkRoutes from "./routes/artworkRoutes.js";
 import artistRoutes from "./routes/artistRoutes.js";
@@ -15,6 +16,8 @@ import paymentRoutes from "./routes/paymentRoutes.js";
 import productRoutes from "./routes/productRoutes.js";
 import reviewRoutes from "./routes/reviewRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
+import hireRoutes from "./routes/hireRoutes.js";
+
 dotenv.config();
 
 const app = express();
@@ -39,6 +42,7 @@ app.use("/api/reviews", reviewRoutes);
 app.use("/api/orders", orderRoutes);
 
 app.use("/api", userRoutes);
+app.use("/api/hire", hireRoutes);
 
 app.get("/", (req, res) => {
   res.send("Backend is running 🚀");
